@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchGatewayRequests } from "../services/api";
 
 function useGatewayRequests() {
@@ -8,26 +8,52 @@ function useGatewayRequests() {
   const [error, setError] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
 
-  const loadRequests = useCallback(async () => {
+  const requestInProgress = useRef(false);
+
+  const loadRequests = useCallback(async (isActive = () => true) => {
+    if (requestInProgress.current) return;
+
+    requestInProgress.current = true;
+
     try {
       const data = await fetchGatewayRequests(100);
+
+      if (!isActive()) return;
 
       setRequests(data.events || []);
       setError(null);
       setLastUpdated(new Date());
     } catch (err) {
-      setError(err.message);
+      if (isActive()) {
+        setError(err.message);
+      }
     } finally {
-      setLoading(false);
+      requestInProgress.current = false;
+
+      if (isActive()) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    loadRequests();
+    let active = true;
 
-    const interval = setInterval(loadRequests, 2000);
+    const isActive = () => active;
 
-    return () => clearInterval(interval);
+    const initialTimeout = setTimeout(() => {
+      loadRequests(isActive);
+    }, 0);
+
+    const interval = setInterval(() => {
+      loadRequests(isActive);
+    }, 2000);
+
+    return () => {
+      active = false;
+      clearTimeout(initialTimeout);
+      clearInterval(interval);
+    };
   }, [loadRequests]);
 
   return {

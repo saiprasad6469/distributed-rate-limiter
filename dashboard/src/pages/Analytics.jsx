@@ -1,6 +1,6 @@
 import BenchmarkComparison from "../components/BenchmarkComparison";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   ShieldCheck,
@@ -43,32 +43,56 @@ function Analytics() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [lastUpdated, setLastUpdated] = useState(null);
+  const requestInProgress = useRef(false);
 
-  const loadAnalytics = useCallback(async () => {
-    try {
-      const [metricsResponse, requestsResponse] = await Promise.all([
-        fetchGatewayMetrics(),
-        fetchGatewayRequests(100),
-      ]);
+  const loadAnalytics = useCallback(async (isActive = () => true) => {
+  if (requestInProgress.current) return;
 
-      setMetrics(metricsResponse.metrics ?? metricsResponse);
-      setRequests(requestsResponse.events ?? []);
-      setError("");
-      setLastUpdated(new Date());
-    } catch (err) {
+  requestInProgress.current = true;
+
+  try {
+    const [metricsResponse, requestsResponse] = await Promise.all([
+      fetchGatewayMetrics(),
+      fetchGatewayRequests(100),
+    ]);
+
+    if (!isActive()) return;
+
+    setMetrics(metricsResponse.metrics ?? metricsResponse);
+    setRequests(requestsResponse.events ?? []);
+    setError("");
+    setLastUpdated(new Date());
+  } catch (err) {
+    if (isActive()) {
       setError(err.message || "Unable to load analytics data.");
-    } finally {
+    }
+  } finally {
+    requestInProgress.current = false;
+
+    if (isActive()) {
       setLoading(false);
     }
-  }, []);
+  }
+}, []);
 
   useEffect(() => {
-    loadAnalytics();
+  let active = true;
+  const isActive = () => active;
 
-    const interval = setInterval(loadAnalytics, 2000);
+  const initialTimeout = setTimeout(() => {
+    loadAnalytics(isActive);
+  }, 0);
 
-    return () => clearInterval(interval);
-  }, [loadAnalytics]);
+  const interval = setInterval(() => {
+    loadAnalytics(isActive);
+  }, 2000);
+
+  return () => {
+    active = false;
+    clearTimeout(initialTimeout);
+    clearInterval(interval);
+  };
+}, [loadAnalytics]);
 
   // Calculate latency statistics from actual request events.
   const latencyStats = useMemo(() => {

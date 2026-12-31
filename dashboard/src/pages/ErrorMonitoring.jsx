@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   RefreshCw,
@@ -15,32 +15,57 @@ function ErrorMonitoring() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [lastUpdated, setLastUpdated] = useState(null);
+  const requestInProgress = useRef(false);
 
-  const loadErrors = useCallback(async () => {
-    try {
-      const data = await fetchGatewayErrors(100);
+  const loadErrors = useCallback(async (isActive = () => true) => {
+  if (requestInProgress.current) return;
 
-      const events = Array.isArray(data)
-        ? data
-        : data.events ?? data.errors ?? [];
+  requestInProgress.current = true;
 
-      setErrors(events);
-      setError("");
-      setLastUpdated(new Date());
-    } catch (err) {
+  try {
+    const data = await fetchGatewayErrors(100);
+
+    if (!isActive()) return;
+
+    const events = Array.isArray(data)
+      ? data
+      : data.events ?? data.errors ?? [];
+
+    setErrors(events);
+    setError("");
+    setLastUpdated(new Date());
+  } catch (err) {
+    if (isActive()) {
       setError(err.message || "Unable to load gateway errors.");
-    } finally {
+    }
+  } finally {
+    requestInProgress.current = false;
+
+    if (isActive()) {
       setLoading(false);
     }
-  }, []);
+  }
+}, []);
 
   useEffect(() => {
-    loadErrors();
+  let active = true;
 
-    const interval = setInterval(loadErrors, 3000);
+  const isActive = () => active;
 
-    return () => clearInterval(interval);
-  }, [loadErrors]);
+  const initialTimeout = setTimeout(() => {
+    loadErrors(isActive);
+  }, 0);
+
+  const interval = setInterval(() => {
+    loadErrors(isActive);
+  }, 3000);
+
+  return () => {
+    active = false;
+    clearTimeout(initialTimeout);
+    clearInterval(interval);
+  };
+}, [loadErrors]);
 
   const stats = useMemo(() => {
     const serverErrors = errors.filter(

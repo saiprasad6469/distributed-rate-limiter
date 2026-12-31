@@ -1,5 +1,4 @@
-
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   Server,
@@ -36,27 +35,53 @@ export default function Gateways() {
   const [health, setHealth] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const requestInProgress = useRef(false);
 
-  const loadHealth = useCallback(async () => {
-    try {
-      const data = await fetchGatewayHealth();
-      setHealth(data);
-      setError("");
-    } catch (err) {
+const loadHealth = useCallback(async (isActive = () => true) => {
+  if (requestInProgress.current) return;
+
+  requestInProgress.current = true;
+
+  try {
+    const data = await fetchGatewayHealth();
+
+    if (!isActive()) return;
+
+    setHealth(data);
+    setError("");
+  } catch (err) {
+    if (isActive()) {
       setError(err.message || "Unable to connect to API Gateway");
       setHealth(null);
-    } finally {
+    }
+  } finally {
+    requestInProgress.current = false;
+
+    if (isActive()) {
       setLoading(false);
     }
-  }, []);
+  }
+}, []);
 
   useEffect(() => {
-    loadHealth();
+  let active = true;
 
-    const interval = setInterval(loadHealth, 5000);
+  const isActive = () => active;
 
-    return () => clearInterval(interval);
-  }, [loadHealth]);
+  const initialTimeout = setTimeout(() => {
+    loadHealth(isActive);
+  }, 0);
+
+  const interval = setInterval(() => {
+    loadHealth(isActive);
+  }, 5000);
+
+  return () => {
+    active = false;
+    clearTimeout(initialTimeout);
+    clearInterval(interval);
+  };
+}, [loadHealth]);
 
   return (
     <div className="space-y-6">
